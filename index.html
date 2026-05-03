@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>DanielAI</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body,#root{height:100%}
+  body{font-family:'Segoe UI',system-ui,sans-serif;background:#0d0d0f;color:#f0f0f2;overflow:hidden}
+  ::-webkit-scrollbar{width:4px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#2a2a2f;border-radius:4px}
+  @keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes db{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-7px)}}
+  .starter:hover{border-color:#f5a623!important;background:rgba(245,166,35,0.06)!important;color:#f0f0f2!important}
+  .conv-item:hover{background:rgba(255,255,255,0.05)!important;color:#ccc!important}
+  .icon-btn:hover{background:rgba(255,255,255,0.07)!important;color:#ccc!important}
+  .send-btn:not(:disabled):hover{opacity:.82!important;transform:scale(1.05)}
+  textarea{font-family:inherit!important}
+  pre{white-space:pre-wrap;word-break:break-word}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useRef, useEffect } = React;
+
+const SYSTEM = `You are DanielAI, a highly intelligent and helpful AI assistant. You are knowledgeable, concise when needed, detailed when asked, and always friendly. Format responses using markdown when helpful.`;
+
+function MarkdownText({ text }) {
+  const segments = [];
+  let inCode=false, codeLang="", codeLines=[], regularLines=[], segKey=0;
+  text.split("\n").forEach(line => {
+    if(line.startsWith("```")){
+      if(!inCode){
+        if(regularLines.length>0){segments.push({type:"text",lines:[...regularLines],key:segKey++});regularLines=[];}
+        inCode=true; codeLang=line.replace("```","").trim()||"code";
+      } else {
+        segments.push({type:"code",lines:[...codeLines],lang:codeLang,key:segKey++});
+        codeLines=[]; inCode=false;
+      }
+    } else { if(inCode) codeLines.push(line); else regularLines.push(line); }
+  });
+  if(regularLines.length>0) segments.push({type:"text",lines:regularLines,key:segKey++});
+
+  const renderLine=(line,i)=>{
+    let p=line
+      .replace(/\*\*(.*?)\*\*/g,"<strong>$1</strong>")
+      .replace(/\*(.*?)\*/g,"<em>$1</em>")
+      .replace(/`(.*?)`/g,`<code style='font-family:monospace;font-size:12px;background:rgba(255,255,255,0.08);border-radius:4px;padding:2px 5px;color:#f5a623'>$1</code>`);
+    if(line.startsWith("### ")) return <h3 key={i} style={{fontSize:15,fontWeight:700,margin:"8px 0 4px"}} dangerouslySetInnerHTML={{__html:p.replace(/^### /,"")}} />;
+    if(line.startsWith("## "))  return <h2 key={i} style={{fontSize:17,fontWeight:700,margin:"10px 0 5px"}} dangerouslySetInnerHTML={{__html:p.replace(/^## /,"")}} />;
+    if(line.startsWith("# "))   return <h1 key={i} style={{fontSize:20,fontWeight:700,margin:"12px 0 6px"}} dangerouslySetInnerHTML={{__html:p.replace(/^# /,"")}} />;
+    if(line.match(/^[\*\-] /)) return <li key={i} style={{marginLeft:20,marginBottom:4,listStyle:"disc",display:"list-item"}} dangerouslySetInnerHTML={{__html:p.replace(/^[\*\-] /,"")}} />;
+    if(line.match(/^\d+\. /))  return <li key={i} style={{marginLeft:20,marginBottom:4,listStyle:"decimal",display:"list-item"}} dangerouslySetInnerHTML={{__html:p.replace(/^\d+\. /,"")}} />;
+    if(line==="") return <br key={i}/>;
+    return <p key={i} style={{marginBottom:6}} dangerouslySetInnerHTML={{__html:p}} />;
+  };
+
+  return (
+    <div style={{lineHeight:1.75}}>
+      {segments.map(seg => seg.type==="code"
+        ? <div key={seg.key} style={{background:"#0f0f12",border:"1px solid #2a2a2f",borderRadius:10,margin:"10px 0",overflow:"hidden"}}>
+            <div style={{fontFamily:"monospace",fontSize:11,color:"#8a8a9a",padding:"6px 14px",borderBottom:"1px solid #2a2a2f",background:"rgba(255,255,255,0.02)",textTransform:"uppercase",letterSpacing:0.8}}>{seg.lang}</div>
+            <pre style={{padding:"12px 14px",fontFamily:"monospace",fontSize:13,lineHeight:1.7,color:"#e0e0e8",margin:0,overflowX:"auto"}}>{seg.lines.join("\n")}</pre>
+          </div>
+        : <div key={seg.key}>{seg.lines.map(renderLine)}</div>
+      )}
+    </div>
+  );
+}
+
+function Dots(){
+  return (
+    <div style={{display:"flex",gap:5,alignItems:"center",padding:"14px 4px"}}>
+      {[["#f5a623",0],["#ff6b35","0.2s"],["#ff9f5a","0.4s"]].map(([color,delay],i)=>(
+        <span key={i} style={{width:7,height:7,borderRadius:"50%",background:color,display:"inline-block",animation:`db 1.2s ease ${delay} infinite`}}/>
+      ))}
+    </div>
+  );
+}
+
+let cid=1;
+
+function App(){
+  const [convs,setConvs]=useState([{id:1,title:"New Chat",messages:[]}]);
+  const [aid,setAid]=useState(1);
+  const [input,setInput]=useState("");
+  const [loading,setLoading]=useState(false);
+  const [sidebarOpen,setSidebarOpen]=useState(true);
+  const [error,setError]=useState("");
+  const bottomRef=useRef(null);
+  const taRef=useRef(null);
+
+  const conv=convs.find(c=>c.id===aid);
+  const G="linear-gradient(135deg,#f5a623,#ff6b35)";
+
+  useEffect(()=>{ bottomRef.current?.scrollIntoView({behavior:"smooth"}); },[conv?.messages,loading]);
+
+  const upd=(id,fn)=>setConvs(prev=>prev.map(c=>c.id===id?fn(c):c));
+
+  const newChat=()=>{
+    cid++;
+    setConvs(p=>[{id:cid,title:"New Chat",messages:[]},...p]);
+    setAid(cid); setError("");
+  };
+
+  const send=async()=>{
+    const txt=input.trim();
+    if(!txt||loading) return;
+    setError("");
+    const userMsg={role:"user",content:txt};
+    const curId=aid;
+    const currentConv=convs.find(c=>c.id===curId);
+    const history=[...(currentConv?.messages||[]),userMsg];
+    upd(curId,c=>({...c,title:c.messages.length===0?txt.slice(0,34)+(txt.length>34?"…":""):c.title,messages:[...c.messages,userMsg]}));
+    setInput("");
+    if(taRef.current) taRef.current.style.height="auto";
+    setLoading(true);
+    try{
+      const res=await fetch("https://api.anthropic.com/v1/messages",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:1000,system:SYSTEM,messages:history})
+      });
+      if(!res.ok){
+        const e=await res.json().catch(()=>({}));
+        throw new Error(e?.error?.message||`HTTP ${res.status}`);
+      }
+      const data=await res.json();
+      const reply=data.content?.[0]?.text||"No response received.";
+      upd(curId,c=>({...c,messages:[...c.messages,{role:"assistant",content:reply}]}));
+    } catch(err){
+      const msg=err.message||"Unknown error";
+      setError(msg);
+      upd(curId,c=>({...c,messages:[...c.messages,{role:"assistant",content:`⚠️ Error: ${msg}`}]}));
+    } finally { setLoading(false); }
+  };
+
+  const onKey=e=>{ if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();} };
+  const resize=e=>{ e.target.style.height="auto"; e.target.style.height=Math.min(e.target.scrollHeight,180)+"px"; };
+
+  const starters=[
+    ["📝 Write for me","Write a professional email to my professor"],
+    ["💡 Explain a concept","Explain stress and strain in simple terms"],
+    ["🖥️ Help me code","Write a Python function to sort a list"],
+    ["🔢 Solve a problem","Solve a statics problem with free body diagram"],
+  ];
+
+  return (
+    <div style={{display:"flex",height:"100vh",overflow:"hidden"}}>
+      {/* SIDEBAR */}
+      <aside style={{width:sidebarOpen?260:0,minWidth:sidebarOpen?260:0,background:"#111113",borderRight:"1px solid #222226",display:"flex",flexDirection:"column",transition:"all .3s ease",overflow:"hidden",opacity:sidebarOpen?1:0}}>
+        <div style={{padding:"16px",borderBottom:"1px solid #222226",display:"flex",alignItems:"center",gap:10}}>
+          <div style={{width:34,height:34,borderRadius:9,background:G,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,fontSize:17,color:"#fff",boxShadow:"0 0 14px rgba(245,166,35,0.3)",flexShrink:0}}>D</div>
+          <span style={{fontSize:16,fontWeight:700,background:G,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",backgroundClip:"text"}}>DanielAI</span>
+        </div>
+        <div style={{padding:"12px 14px 6px"}}>
+          <button onClick={newChat} style={{width:"100%",padding:"9px 14px",background:G,border:"none",borderRadius:10,color:"#fff",fontFamily:"inherit",fontSize:13,fontWeight:600,cursor:"pointer",display:"flex",alignItems:"center",gap:7}}>
+            <span style={{fontSize:18,lineHeight:1}}>+</span> New Chat
+          </button>
+        </div>
+        <div style={{flex:1,overflowY:"auto",padding:"4px 10px"}}>
+          <div style={{fontSize:10,fontWeight:600,color:"#555",letterSpacing:1,textTransform:"uppercase",padding:"10px 6px 4px"}}>History</div>
+          {convs.map(c=>(
+            <div key={c.id} className="conv-item" onClick={()=>{setAid(c.id);setError("");}}
+              style={{padding:"9px 10px",borderRadius:9,cursor:"pointer",fontSize:13,color:c.id===aid?"#f5a623":"#777",background:c.id===aid?"rgba(245,166,35,0.1)":"transparent",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",display:"flex",alignItems:"center",gap:8,transition:"all .15s",marginBottom:2}}>
+              💬 {c.title}
+            </div>
+          ))}
+        </div>
+        <div style={{padding:"12px 16px",borderTop:"1px solid #222226",fontSize:11,color:"#444",textAlign:"center"}}>DanielAI v1.0 · Powered by Claude</div>
+      </aside>
+
+      {/* MAIN */}
+      <div style={{flex:1,display:"flex",flexDirection:"column",overflow:"hidden"}}>
+        {/* Topbar */}
+        <div style={{display:"flex",alignItems:"center",gap:12,padding:"13px 18px",borderBottom:"1px solid #222226",flexShrink:0,background:"#0d0d0f"}}>
+          <button className="icon-btn" onClick={()=>setSidebarOpen(v=>!v)}
+            style={{background:"none",border:"1px solid #2a2a2f",borderRadius:8,color:"#666",cursor:"pointer",padding:"6px 9px",display:"flex",alignItems:"center",transition:"all .15s",fontSize:16}}>
+            ☰
+          </button>
+          <span style={{flex:1,fontSize:14,fontWeight:600,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{conv?.title||"New Chat"}</span>
+          <span style={{fontSize:11,fontFamily:"monospace",color:"#555",background:"#17171a",border:"1px solid #2a2a2f",borderRadius:6,padding:"3px 8px",whiteSpace:"nowrap"}}>Sonnet 4</span>
+        </div>
+
+        {/* Error banner */}
+        {error&&(
+          <div style={{padding:"8px 18px",background:"rgba(239,68,68,0.1)",borderBottom:"1px solid rgba(239,68,68,0.2)",fontSize:12,color:"#f87171",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+            <span>⚠️ {error}</span>
+            <button onClick={()=>setError("")} style={{background:"none",border:"none",color:"#f87171",cursor:"pointer",fontSize:18}}>×</button>
+          </div>
+        )}
+
+        {/* Messages or Welcome */}
+        {conv?.messages.length===0&&!loading ? (
+          <div style={{flex:1,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",gap:14,padding:"32px 20px",textAlign:"center",overflowY:"auto"}}>
+            <div style={{width:62,height:62,borderRadius:18,background:G,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,fontWeight:800,color:"#fff",boxShadow:"0 0 30px rgba(245,166,35,0.3)"}}>D</div>
+            <div>
+              <h1 style={{fontSize:24,fontWeight:700,background:G,WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",backgroundClip:"text",margin:"0 0 8px"}}>Welcome to DanielAI</h1>
+              <p style={{color:"#666",fontSize:13.5,maxWidth:360,lineHeight:1.65,margin:"0 auto"}}>Your intelligent assistant powered by Claude. Ask me anything — I write, explain, code, and solve problems.</p>
+            </div>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:9,maxWidth:480,width:"100%",marginTop:6}}>
+              {starters.map(([title,sub],i)=>(
+                <div key={i} className="starter"
+                  onClick={()=>{setInput(sub);taRef.current?.focus();}}
+                  style={{background:"#17171a",border:"1px solid #2a2a2f",borderRadius:12,padding:"12px 14px",cursor:"pointer",fontSize:13,color:"#666",textAlign:"left",transition:"all .2s",lineHeight:1.5}}>
+                  <strong style={{display:"block",color:"#d0d0d8",fontSize:12.5,marginBottom:3}}>{title}</strong>{sub}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div style={{flex:1,overflowY:"auto",padding:"20px 0"}}>
+            {conv?.messages.map((msg,i)=>(
+              <div key={i} style={{display:"flex",padding:"5px 18px",maxWidth:820,margin:"0 auto",width:"100%",gap:12,animation:"fadeUp .2s ease"}}>
+                <div style={{width:30,height:30,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,flexShrink:0,marginTop:3,background:msg.role==="user"?"linear-gradient(135deg,#3b82f6,#6366f1)":G,color:"#fff",fontSize:12,boxShadow:msg.role==="assistant"?"0 0 10px rgba(245,166,35,0.2)":"none"}}>
+                  {msg.role==="user"?"U":"D"}
+                </div>
+                <div style={{flex:1,padding:msg.role==="user"?"11px 14px":"11px 4px",borderRadius:msg.role==="user"?13:0,background:msg.role==="user"?"#1c1c22":"transparent",border:msg.role==="user"?"1px solid #2a2a2f":"none",fontSize:14.5,lineHeight:1.75}}>
+                  {msg.role==="assistant"?<MarkdownText text={msg.content}/>:msg.content}
+                </div>
+              </div>
+            ))}
+            {loading&&(
+              <div style={{display:"flex",padding:"5px 18px",maxWidth:820,margin:"0 auto",width:"100%",gap:12}}>
+                <div style={{width:30,height:30,borderRadius:8,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,flexShrink:0,background:G,color:"#fff",fontSize:12}}>D</div>
+                <Dots/>
+              </div>
+            )}
+            <div ref={bottomRef}/>
+          </div>
+        )}
+
+        {/* Input */}
+        <div style={{padding:"14px 18px 16px",borderTop:"1px solid #222226",flexShrink:0,background:"#0d0d0f"}}>
+          <div style={{maxWidth:820,margin:"0 auto",background:"#16161c",border:"1px solid #2a2a2f",borderRadius:14,display:"flex",alignItems:"flex-end",gap:10,padding:"9px 11px"}}>
+            <textarea ref={taRef} rows={1} placeholder="Message DanielAI..."
+              value={input}
+              onChange={e=>{setInput(e.target.value);resize(e);}}
+              onKeyDown={onKey}
+              style={{flex:1,background:"none",border:"none",outline:"none",color:"#f0f0f2",fontSize:14,resize:"none",minHeight:24,maxHeight:180,lineHeight:1.65,padding:"2px 0"}}
+            />
+            <button className="send-btn" onClick={send} disabled={!input.trim()||loading}
+              style={{width:34,height:34,borderRadius:9,background:G,border:"none",cursor:input.trim()&&!loading?"pointer":"not-allowed",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,opacity:input.trim()&&!loading?1:0.3,color:"#fff",transition:"all .2s",fontSize:16}}>
+              ➤
+            </button>
+          </div>
+          <div style={{textAlign:"center",fontSize:11,color:"#444",marginTop:8}}>Enter to send · Shift+Enter for new line</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
